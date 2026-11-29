@@ -41,6 +41,9 @@ module "default" {
     # name = ":maple_leaf: NON-PRD"
 
     # channel = "#aws-console-actions"
+    # Slack App bot token (preferred): with dedupe_window it edits one message
+    # as the count grows. Takes precedence over webhook.
+    # bot_token = "xoxb-..."
     # webhook = "https://hooks.slack.com/services/T00000000/B00000000/XXXXXXXXXXXXXXXXXXXXXXXX"
 
     # If you have multiple accounts
@@ -79,15 +82,23 @@ No modules.
 
 | Name | Type |
 |------|------|
+| [aws_cloudwatch_event_rule.dedupe_flush](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_event_rule) | resource |
+| [aws_cloudwatch_event_target.dedupe_flush](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_event_target) | resource |
 | [aws_cloudwatch_log_group.default](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_log_group) | resource |
+| [aws_cloudwatch_log_metric_filter.dedupe_failed_open](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_log_metric_filter) | resource |
+| [aws_cloudwatch_metric_alarm.dedupe_failed_open](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_metric_alarm) | resource |
+| [aws_dynamodb_table.dedupe](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/dynamodb_table) | resource |
 | [aws_iam_role.default](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role) | resource |
+| [aws_iam_role_policy.dedupe](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy) | resource |
 | [aws_iam_role_policy.default](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy) | resource |
 | [aws_lambda_function.default](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/lambda_function) | resource |
 | [aws_lambda_layer_version.policy](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/lambda_layer_version) | resource |
+| [aws_lambda_permission.dedupe_flush](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/lambda_permission) | resource |
 | [aws_lambda_permission.default](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/lambda_permission) | resource |
 | [aws_s3_bucket_notification.default](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/s3_bucket_notification) | resource |
 | [archive_file.policy](https://registry.terraform.io/providers/hashicorp/archive/latest/docs/data-sources/file) | data source |
 | [aws_caller_identity.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/caller_identity) | data source |
+| [aws_iam_policy_document.dedupe](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
 | [aws_iam_policy_document.default](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
 | [aws_iam_policy_document.sts](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_policy_document) | data source |
 | [aws_region.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/region) | data source |
@@ -97,6 +108,7 @@ No modules.
 
 | Name | Description | Type | Default | Required |
 |------|-------------|------|---------|:--------:|
+| <a name="input_dedupe_window"></a> [dedupe\_window](#input\_dedupe\_window) | Opt-in dedupe across log files: repeats of an alert key within a window merge into one alert (edited in place with a Slack App, plus a closing summary with a webhook). Null keeps dedupe per invocation. Set table\_name to share an existing table between deployments. | <pre>object({<br/>    window        = optional(string, "1h")<br/>    quiet         = optional(string, "10m")<br/>    table_name    = optional(string)<br/>    alarm_actions = optional(list(string), [])<br/>  })</pre> | `null` | no |
 | <a name="input_lambda"></a> [lambda](#input\_lambda) | Lambda Settings | `any` | `{}` | no |
 | <a name="input_logs"></a> [logs](#input\_logs) | Log group settings | <pre>object({<br/>    create            = optional(bool, false)<br/>    retention_in_days = optional(number, 30)<br/>    skip_destroy      = optional(bool, false)<br/>    log_group_class   = optional(string, "STANDARD")<br/>    kms_key_id        = optional(string)<br/>  })</pre> | `{}` | no |
 | <a name="input_name"></a> [name](#input\_name) | Name of the Lambda, IAM Role and CloudWatch Log Groups | `string` | `"cloudTrailConsole"` | no |
@@ -110,4 +122,5 @@ No modules.
 | Name | Description |
 |------|-------------|
 | <a name="output_aws_caller_identity"></a> [aws\_caller\_identity](#output\_aws\_caller\_identity) | The AWS caller identity value used for grabbing account\_id, current user, etc. |
+| <a name="output_dedupe_table_name"></a> [dedupe\_table\_name](#output\_dedupe\_table\_name) | The DynamoDB table holding dedupe windows, null without dedupe\_window. Pass it as dedupe\_window.table\_name to share windows with another deployment. |
 | <a name="output_default"></a> [default](#output\_default) | Returns a nested map of the configured resources |

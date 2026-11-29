@@ -14,7 +14,7 @@ Every CloudTrail log file delivered to S3 (directly, or via SNS/SQS notification
 2. **decide**: the record is **emitted unless** a `skip` rule applies (`match` and not `exclude`) **and** no `keep` rule matches. `keep` beats `skip`; skip rules combine as a union.
 3. **outputs**: emitted records are projected to the log/Slack schema defined in the policy's `outputs:` section.
 
-Emitted records are grouped (deduplicated) by `(account, eventSource, userName, eventName, errorCode)` and flushed as one notification with a count and time window. Deduplication can be disabled (see below).
+Emitted records are grouped (deduplicated) by `(account, eventSource, userName, eventName, errorCode)` and flushed as one notification with a count and time window. Deduplication can be disabled (see below), or extended across log files with a [dedupe window](#dedupe-windows).
 
 <img src="docs/assets/flow-diagram-2021-05-14.png" alt="flow-diagram-2021-05-14" width="50%" height="50%" />
 
@@ -40,16 +40,52 @@ Flags beat environment variables beat defaults:
 | --- | --- | --- | --- |
 | `--config-file` | `CCA_POLICY_FILE` | embedded policy | Path to a FilterPolicy YAML overriding the embedded default ruleset |
 | `--dedupe` | `CCA_DEDUPE` | `true` | Group identical `(account, source, user, event, error)` records into one `Nx` notification; `false` alerts per record |
+| `--dedupe-table` | `CCA_DEDUPE_TABLE` | unset | DynamoDB table enabling [dedupe windows](#dedupe-windows) across log files |
+| `--dedupe-window` | `CCA_DEDUPE_WINDOW` | `1h` | Maximum length of a dedupe window |
+| `--dedupe-quiet` | `CCA_DEDUPE_QUIET` | `10m` | Close a dedupe window after this long without new events |
 | `--log-level` | `LOG_LEVEL` | `info` | `debug` explains every rule decision per record |
 | `--validate-only` | | | Parse + compile the policy, report, exit |
 | `--dump-default-policy` | | | Print the embedded policy to stdout (a starting point for overrides) |
 
 Slack delivery:
 
-* `SLACK_WEBHOOK`: (Optional) webhook URL; unset means logs only.
-* `SLACK_CHANNEL`: (Optional) channel to post to.
+* `SLACK_BOT_TOKEN`: (Optional, preferred) Slack App bot token. Needs the `chat:write` scope and the bot invited to `SLACK_CHANNEL`. With a [dedupe window](#dedupe-windows) it edits one message as the count grows. Takes precedence over `SLACK_WEBHOOK`.
+* `SLACK_WEBHOOK`: (Optional) incoming webhook URL, the fallback when no bot token is set. Unset both for logs only.
+* `SLACK_CHANNEL`: channel to post to; required with `SLACK_BOT_TOKEN`, optional for a webhook.
 * `SLACK_NAME`: (Optional) default display name for the account.
 * `SLACK_NAME_${AWS_ACCOUNT_NUMBER}`: (Optional) per-account display name, keyed on the recipient account (`account_id` output). Emojis like `:maple_leaf:` work.
+
+## Dedupe windows
+
+By default dedupe covers one invocation, so an actor repeating an action across many log files (the S3 Console deleting objects, say) alerts once per file. A dedupe window extends the grouping across files:
+
+1. The first group for an alert key posts to Slack immediately.
+2. Later groups with the same key merge into the window's count without posting.
+3. The count reaches Slack depending on how it is connected:
+   * **Slack App** (`SLACK_BOT_TOKEN`): the first message is edited in place every minute while the count grows, and once more when the window closes. One message per window.
+   * **Webhook** (`SLACK_WEBHOOK`): webhooks cannot edit, so when the window closes one summary posts the total, e.g. `401x *DeleteObject* (+400 since first alert)`.
+
+A window closes after `quiet` without new events or `window` after it opened, whichever comes first; the next occurrence then starts a new message, which notifies again. A key seen only once sends nothing more.
+
+Windows live in an on-demand DynamoDB table, updated and closed by a one-minute schedule. Counts are atomic and every message is claimed with a conditional write, so many concurrent invocations, versions mid-rollout and deployments sharing a table never double-send. Enable it in Terraform:
+
+```hcl
+dedupe_window = {
+  window        = "1h"  # maximum window length
+  quiet         = "10m" # close after this long without events
+  # table_name  = "shared-dedupe" # share an existing table between deployments
+  # alarm_actions = [aws_sns_topic.ops.arn]
+}
+```
+
+Deployments sharing a table share windows only when they post with the same bot token or webhook and channel. If DynamoDB is unavailable the alert is sent anyway and its `Event` line is tagged `dedupe: failed_open`; with `logs.create = true` the module alarms on that. Every group is still logged, tagged `dedupe: sent|merged|updated|summary`, so `filter dedupe != "merged"` reproduces what Slack received. Turning the window off or rolling back drops the final counts of windows still open.
+
+Known limits:
+
+* `updated` and `summary` lines carry the window's running total, so to count events sum only the per-file lines: `filter dedupe in ["sent", "merged", "failed_open"] | stats sum(count)`.
+* A window's time range uses its first group's start and its latest group's end, so a log file that arrives late can show a slightly narrower range.
+* A retried invocation (Lambda timeout, duplicate S3 or SNS delivery) adds its file's events to the window again, so counts can run high, never low.
+* If a final count cannot be delivered, it is logged at ERROR as `final count of a dedupe window not delivered` with the count.
 
 ## Writing a policy
 
