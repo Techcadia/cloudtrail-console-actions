@@ -15,7 +15,12 @@ import (
 // Event is the normalized invocation payload.
 type Event struct {
 	Records []Record
+	// Flush is the scheduled request to close expired dedupe windows.
+	Flush bool
 }
+
+// FlushPayload is the scheduled event that requests a dedupe window flush.
+const FlushPayload = `{"dedupe":"flush"}`
 
 // Record points at one CloudTrail log object in S3, retaining the transport
 // entities for diagnostics.
@@ -41,6 +46,13 @@ func (r Record) ObjectKey() string {
 // UnmarshalJSON sniffs the envelope type from the first record's eventSource
 // and decodes accordingly.
 func (event *Event) UnmarshalJSON(data []byte) error {
+	var flush struct {
+		Dedupe string `json:"dedupe"`
+	}
+	if json.Unmarshal(data, &flush) == nil && flush.Dedupe == "flush" {
+		event.Flush = true
+		return nil
+	}
 	switch source := sniffEventSource(data); source {
 	case "aws:s3":
 		var s3Event events.S3Event

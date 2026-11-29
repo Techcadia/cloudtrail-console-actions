@@ -190,3 +190,16 @@ outputs:
 		t.Errorf("err = %v, want it to list %s", err, want)
 	}
 }
+
+func TestHandleRoutesFlush(t *testing.T) {
+	var alerts []*collector.Group
+	a := newTestApp(t, nil, true, &alerts)
+	if err := a.Handle(context.Background(), event.Event{Flush: true}); err != nil {
+		t.Fatalf("flush without a dedupe window: %v", err)
+	}
+	flushed := false
+	a.Flush = func(context.Context) error { flushed = true; return nil }
+	if err := a.Handle(context.Background(), event.Event{Flush: true}); err != nil || !flushed || len(alerts) != 0 {
+		t.Errorf("flushed = %v, alerts = %d, err = %v", flushed, len(alerts), err)
+	}
+}
