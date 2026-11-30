@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 )
 
 func env(pairs map[string]string) func(string) (string, bool) {
@@ -83,5 +84,28 @@ func TestParseOptionsErrors(t *testing.T) {
 	}
 	if _, err := ParseOptions([]string{"--bogus"}, env(nil)); err == nil {
 		t.Error("unknown flag: want error")
+	}
+}
+
+func TestDedupeWindowOptions(t *testing.T) {
+	opts, err := ParseOptions([]string{"--dedupe-quiet", "5m"}, env(map[string]string{
+		"CCA_DEDUPE_TABLE":  "windows",
+		"CCA_DEDUPE_WINDOW": "2h",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opts.DedupeTable != "windows" || opts.DedupeWindow != 2*time.Hour || opts.DedupeQuiet != 5*time.Minute {
+		t.Errorf("opts = %+v", opts)
+	}
+
+	for _, e := range []map[string]string{
+		{"CCA_DEDUPE_WINDOW": "soon"},
+		{"CCA_DEDUPE_WINDOW": "5m", "CCA_DEDUPE_QUIET": "10m"},
+		{"CCA_DEDUPE_QUIET": "0s"},
+	} {
+		if _, err := ParseOptions(nil, env(e)); err == nil {
+			t.Errorf("%v: want an error", e)
+		}
 	}
 }

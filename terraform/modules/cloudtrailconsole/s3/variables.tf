@@ -10,7 +10,8 @@ variable "slack" {
   default = {
     # name    = ""
     # channel = "#aws-console-actions"
-    # webhook = ""
+    # bot_token = "" # Slack App (preferred); takes precedence over webhook
+    # webhook   = ""
     # accounts = {
     #   123456789012 = ":maple_leaf: NON-PRD"
     # }
@@ -57,6 +58,27 @@ variable "policy" {
   validation {
     condition     = var.policy == null || try(yamldecode(var.policy).kind == "FilterPolicy", false)
     error_message = "policy must be a FilterPolicy YAML document (apiVersion: cca/v1, kind: FilterPolicy)."
+  }
+}
+
+variable "dedupe_window" {
+  description = "Opt-in dedupe across log files: repeats of an alert key within a window merge into one alert (edited in place with a Slack App, plus a closing summary with a webhook). Null keeps dedupe per invocation. Set table_name to share an existing table between deployments."
+  type = object({
+    window        = optional(string, "1h")
+    quiet         = optional(string, "10m")
+    table_name    = optional(string)
+    alarm_actions = optional(list(string), [])
+  })
+  default = null
+
+  # Go durations such as "1h", "10m" or "1h30m"; the Lambda refuses anything
+  # else at startup, which would stop every alert.
+  validation {
+    condition = try(alltrue([
+      for d in [var.dedupe_window.window, var.dedupe_window.quiet] :
+      can(regex("^([0-9]+(\\.[0-9]+)?(h|m|s|ms))+$", d))
+    ]), true)
+    error_message = "dedupe_window.window and quiet must be Go durations such as \"1h\", \"10m\" or \"1h30m\"."
   }
 }
 

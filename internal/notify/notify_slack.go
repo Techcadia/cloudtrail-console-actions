@@ -56,7 +56,26 @@ type mrkdwn struct {
 // cannot break the JSON, and record-derived text is mrkdwn-escaped so it
 // cannot inject links or mentions. ctx bounds the post and any retries.
 func (s *Slack) Send(ctx context.Context, g *collector.Group) error {
-	name := s.displayName(g)
+	body, err := json.Marshal(render(g, s.Channel, displayName(s.LookupEnv, g), true))
+	if err != nil {
+		return fmt.Errorf("marshalling slack payload: %w", err)
+	}
+	return s.post(ctx, body)
+}
+
+// Post sends g; a webhook message cannot be edited, so there is no reference.
+func (s *Slack) Post(ctx context.Context, g *collector.Group) (string, error) {
+	return "", s.Send(ctx, g)
+}
+
+// Edit is unsupported: dedupe windows never hand a webhook a reference.
+func (s *Slack) Edit(context.Context, string, *collector.Group) error {
+	return errors.New("slack webhooks cannot edit messages")
+}
+
+// render builds the message for g. sinceFirst marks a summary posted as a
+// follow-up with how much it adds to the first alert.
+func render(g *collector.Group, channel, name string, sinceFirst bool) payload {
 	userName := cmp.Or(g.Output("user_name"), g.UserName)
 	eventName := fmt.Sprintf("*%s*", escapeMrkdwn(g.EventName))
 	timeDisplay := g.First.Format("2006-01-02 15:04:05")
@@ -70,6 +89,9 @@ func (s *Slack) Send(ctx context.Context, g *collector.Group) error {
 
 	if g.Count > 1 {
 		eventName = fmt.Sprintf("%dx *%s*", g.Count, escapeMrkdwn(g.EventName))
+		if sinceFirst && g.Status == collector.Summary && g.Reported > 0 {
+			eventName += fmt.Sprintf(" (+%d since first alert)", g.Count-g.Reported)
+		}
 		if g.First.Format(time.DateOnly) == g.Last.Format(time.DateOnly) {
 			timeDisplay = fmt.Sprintf("%s ... %s", timeDisplay, g.Last.Format("15:04:05"))
 		} else {
@@ -86,8 +108,8 @@ func (s *Slack) Send(ctx context.Context, g *collector.Group) error {
 		errorCode = fmt.Sprintf(" - `%s`", escapeMrkdwn(ec))
 	}
 
-	msg := payload{
-		Channel: s.Channel,
+	return payload{
+		Channel: channel,
 		Text:    fmt.Sprintf("%s | %s | %s", name, eventName, escapeMrkdwn(userName)),
 		Blocks: []block{
 			{
@@ -107,12 +129,6 @@ func (s *Slack) Send(ctx context.Context, g *collector.Group) error {
 			},
 		},
 	}
-
-	body, err := json.Marshal(msg)
-	if err != nil {
-		return fmt.Errorf("marshalling slack payload: %w", err)
-	}
-	return s.post(ctx, body)
 }
 
 // displayName resolves the account label: SLACK_NAME_<account_id> beats
@@ -120,11 +136,11 @@ func (s *Slack) Send(ctx context.Context, g *collector.Group) error {
 // recipient account) matches v0.4.0. Configured names are trusted mrkdwn
 // (emoji, formatting); the account_id fallback comes from the record and is
 // escaped.
-func (s *Slack) displayName(g *collector.Group) string {
-	if v, ok := s.LookupEnv("SLACK_NAME_" + g.Output("account_id")); ok && v != "" {
+func displayName(lookupEnv func(string) (string, bool), g *collector.Group) string {
+	if v, ok := lookupEnv("SLACK_NAME_" + g.Output("account_id")); ok && v != "" {
 		return v
 	}
-	if v, ok := s.LookupEnv("SLACK_NAME"); ok && v != "" {
+	if v, ok := lookupEnv("SLACK_NAME"); ok && v != "" {
 		return v
 	}
 	return escapeMrkdwn(g.Output("account_id"))
@@ -148,10 +164,15 @@ const maxRetryWait = 5 * time.Second
 var errRetryable = errors.New("retryable slack response")
 
 func (s *Slack) post(ctx context.Context, body []byte) error {
+	return retry(ctx, func() (time.Duration, error) { return s.postOnce(ctx, body) })
+}
+
+// retry runs once until it succeeds, fails for good, or maxAttempts pass.
+func retry(ctx context.Context, once func() (time.Duration, error)) error {
 	var err error
 	for attempt := 1; ; attempt++ {
 		var wait time.Duration
-		wait, err = s.postOnce(ctx, body)
+		wait, err = once()
 		if !errors.Is(err, errRetryable) || attempt == maxAttempts {
 			return err
 		}

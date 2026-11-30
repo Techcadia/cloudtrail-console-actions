@@ -51,7 +51,20 @@ type Group struct {
 	// records within a file, so they are a running min and max.
 	First time.Time
 	Last  time.Time
+	// Status is how a dedupe window handled the group; empty without one.
+	Status string
+	// Reported is how much of Count an earlier alert already reported.
+	Reported int
 }
+
+// Group statuses under a dedupe window.
+const (
+	Sent       = "sent"
+	Merged     = "merged"
+	Updated    = "updated"
+	Summary    = "summary"
+	FailedOpen = "failed_open"
+)
 
 // key groups records. Account and source are part of it so the same session
 // name acting in two accounts of an organization trail, or an eventName

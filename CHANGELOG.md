@@ -3,6 +3,22 @@
 All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- **Slack App support**: set `SLACK_BOT_TOKEN` (Terraform `slack.bot_token`)
+  to post through the Slack Web API instead of an incoming webhook. It takes
+  precedence over `SLACK_WEBHOOK`, which remains supported.
+- **Dedupe windows** extend dedupe across log files: the first alert for an
+  alert key posts immediately and repeats merge into its count. With the
+  Slack App that message is edited in place as the count grows; with a
+  webhook one summary posts when the window goes quiet (`10m`) or reaches its
+  length (`1h`). Opt-in with the
+  Terraform `dedupe_window` variable, which creates an on-demand DynamoDB
+  table and a one-minute flush schedule (`CCA_DEDUPE_TABLE`,
+  `CCA_DEDUPE_WINDOW`, `CCA_DEDUPE_QUIET`).
+
 ## [2.0.0] (unreleased)
 
 v2 is a drop-in replacement for v0.4.0: the same Terraform module, `Event` log
