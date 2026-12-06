@@ -299,6 +299,13 @@ filters:
         - { key: "{{ eventSource }}", operator: AnyIn, value: [elasticfilesystem.amazonaws.com, s3files.amazonaws.com] }
         - { key: "{{ preprocess.eventName }}", operator: Equals, value: NewClientConnection }
 
+  - name: drop-quicksight-evaluate-permissions-internal
+    action: skip
+    match:
+      all:
+        - { key: "{{ eventSource }}", operator: Equals, value: quicksight.amazonaws.com, }
+        - { key: "{{ preprocess.eventName }}", operator: Equals, value: EvaluatePermissionInternal, }
+
   - name: drop-quicksight-query-database
     action: skip
     match:
