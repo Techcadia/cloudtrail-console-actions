@@ -41,6 +41,9 @@ module "default" {
     # name = ":maple_leaf: NON-PRD"
 
     # channel = "#aws-console-actions"
+    # Slack App bot token (preferred): with dedupe_window it edits one message
+    # as the count grows. Takes precedence over webhook.
+    # bot_token = "xoxb-..."
     # webhook = "https://hooks.slack.com/services/T00000000/B00000000/XXXXXXXXXXXXXXXXXXXXXXXX"
 
     # If you have multiple accounts

@@ -387,3 +387,102 @@ run "policy_rejects_non_policy_yaml" {
     var.policy,
   ]
 }
+
+run "dedupe_window_off_by_default" {
+  command = apply
+
+  assert {
+    condition     = length(aws_dynamodb_table.dedupe) == 0 && length(aws_cloudwatch_event_rule.dedupe_flush) == 0
+    error_message = "Dedupe windows must be opt-in"
+  }
+
+  assert {
+    condition     = !contains(keys(aws_lambda_function.default.environment[0].variables), "CCA_DEDUPE_TABLE")
+    error_message = "CCA_DEDUPE_TABLE must be unset without dedupe_window"
+  }
+}
+
+run "dedupe_window_creates_table_and_schedule" {
+  command = apply
+
+  variables {
+    dedupe_window = {
+      window        = "2h"
+      quiet         = "15m"
+      alarm_actions = ["arn:aws:sns:us-east-1:123456789012:alerts"]
+    }
+    logs = {
+      create = true
+    }
+    slack = {
+      bot_token = "xoxb-test"
+      channel   = "C0123456789"
+    }
+  }
+
+  assert {
+    condition     = aws_dynamodb_table.dedupe[0].name == "testConsole-dedupe" && aws_dynamodb_table.dedupe[0].billing_mode == "PAY_PER_REQUEST"
+    error_message = "Dedupe table should be on-demand and named after the function"
+  }
+
+  assert {
+    condition = (
+      aws_lambda_function.default.environment[0].variables["CCA_DEDUPE_TABLE"] == "testConsole-dedupe" &&
+      aws_lambda_function.default.environment[0].variables["CCA_DEDUPE_WINDOW"] == "2h" &&
+      aws_lambda_function.default.environment[0].variables["CCA_DEDUPE_QUIET"] == "15m"
+    )
+    error_message = "Lambda should receive the dedupe window settings"
+  }
+
+  assert {
+    condition     = aws_cloudwatch_event_target.dedupe_flush[0].input == jsonencode({ dedupe = "flush" })
+    error_message = "The schedule should send the flush payload"
+  }
+
+  assert {
+    condition     = aws_cloudwatch_metric_alarm.dedupe_failed_open[0].alarm_actions == toset(["arn:aws:sns:us-east-1:123456789012:alerts"])
+    error_message = "The failed-open alarm should notify the given actions"
+  }
+
+  assert {
+    condition     = aws_lambda_function.default.environment[0].variables["SLACK_BOT_TOKEN"] == "xoxb-test"
+    error_message = "slack.bot_token should reach the Lambda"
+  }
+}
+
+run "dedupe_window_rejects_bad_duration" {
+  command = plan
+
+  variables {
+    dedupe_window = {
+      window = "1 hour"
+    }
+  }
+
+  expect_failures = [var.dedupe_window]
+}
+
+run "dedupe_window_shares_existing_table" {
+  command = apply
+
+  variables {
+    dedupe_window = {
+      table_name = "shared-dedupe"
+    }
+  }
+
+  assert {
+    condition     = length(aws_dynamodb_table.dedupe) == 0
+    error_message = "An existing table must not be created"
+  }
+
+  assert {
+    condition     = aws_lambda_function.default.environment[0].variables["CCA_DEDUPE_TABLE"] == "shared-dedupe" && length(aws_iam_role_policy.dedupe) == 1
+    error_message = "Lambda and IAM should use the shared table"
+  }
+
+  assert {
+    condition     = length(aws_cloudwatch_metric_alarm.dedupe_failed_open) == 0
+    error_message = "The alarm needs logs.create"
+  }
+}

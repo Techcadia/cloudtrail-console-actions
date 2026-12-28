@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -92,5 +93,26 @@ func TestLogSinkFollowsCustomOutputs(t *testing.T) {
 	}
 	if _, ok := fields["event_source"]; ok {
 		t.Error("log line contains fields the policy did not project")
+	}
+}
+
+func TestLogSinkTagsDedupeStatus(t *testing.T) {
+	var buf bytes.Buffer
+	sink := &LogSink{Logger: slog.New(slog.NewJSONHandler(&buf, nil))}
+	g := group(1)
+	sink.Send(context.Background(), g)
+	if strings.Contains(buf.String(), `"dedupe"`) {
+		t.Errorf("dedupe tagged without a dedupe window:\n%s", buf.String())
+	}
+
+	buf.Reset()
+	g.Status, g.Reported = "merged", 0
+	sink.Send(context.Background(), g)
+	var fields map[string]any
+	if err := json.Unmarshal(buf.Bytes(), &fields); err != nil {
+		t.Fatal(err)
+	}
+	if fields["dedupe"] != "merged" {
+		t.Errorf("dedupe = %v, want merged", fields["dedupe"])
 	}
 }

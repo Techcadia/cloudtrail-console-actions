@@ -306,3 +306,29 @@ func TestSlackTimeWindowAcrossMonths(t *testing.T) {
 		t.Errorf("cross-month window must show both dates:\n%s", (*bodies)[0])
 	}
 }
+
+func TestSlackSummary(t *testing.T) {
+	srv, bodies := slackServer(t, "ok")
+	s := &Slack{WebhookURL: srv.URL, HTTPClient: srv.Client(), LookupEnv: func(string) (string, bool) { return "", false }}
+	g := group(401)
+	g.Status, g.Reported = "summary", 1
+	if err := s.Send(context.Background(), g); err != nil {
+		t.Fatal(err)
+	}
+	if text := decodePayload(t, (*bodies)[0])["text"].(string); !strings.Contains(text, "401x *PutUserPolicy* (+400 since first alert)") {
+		t.Errorf("text = %q", text)
+	}
+}
+
+func TestSlackSummaryWithoutFirstAlert(t *testing.T) {
+	srv, bodies := slackServer(t, "ok")
+	s := &Slack{WebhookURL: srv.URL, HTTPClient: srv.Client(), LookupEnv: func(string) (string, bool) { return "", false }}
+	g := group(3)
+	g.Status = "summary" // the first alert was never delivered
+	if err := s.Send(context.Background(), g); err != nil {
+		t.Fatal(err)
+	}
+	if text := decodePayload(t, (*bodies)[0])["text"].(string); strings.Contains(text, "since first alert") {
+		t.Errorf("text = %q", text)
+	}
+}

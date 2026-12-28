@@ -48,3 +48,9 @@ mock_resource "aws_lambda_layer_version" {
     arn = "arn:aws:lambda:us-west-2:123456789012:layer:cloudTrailConsole-policy:1"
   }
 }
+
+mock_resource "aws_cloudwatch_event_rule" {
+  defaults = {
+    arn = "arn:aws:events:us-east-1:123456789012:rule/testConsole-dedupe-flush"
+  }
+}

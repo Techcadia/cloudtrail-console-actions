@@ -29,6 +29,8 @@ type App struct {
 	// Alert receives every flushed group, with the invocation's context so
 	// sinks honour the Lambda deadline.
 	Alert func(context.Context, *collector.Group)
+	// Flush closes expired dedupe windows; nil without a dedupe window.
+	Flush func(context.Context) error
 }
 
 // Alerts are grouped, timed and linked by these policy fields, so every
@@ -63,6 +65,12 @@ func CheckPolicy(p *policy.Policy) error {
 
 // Handle is the Lambda entrypoint.
 func (a *App) Handle(ctx context.Context, ev event.Event) error {
+	if ev.Flush {
+		if a.Flush == nil {
+			return nil
+		}
+		return a.Flush(ctx)
+	}
 	col := collector.New(func(g *collector.Group) { a.Alert(ctx, g) }, a.Dedupe)
 	for _, src := range ev.Records {
 		if err := a.processObject(ctx, src, col); err != nil {

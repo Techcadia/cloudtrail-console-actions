@@ -16,8 +16,14 @@ resource "aws_lambda_function" "default" {
       { for k, v in lookup(var.slack, "accounts", {}) : "SLACK_NAME_${k}" => v },
       lookup(var.slack, "name", null) != null ? { "SLACK_NAME" = var.slack["name"] } : {},
       lookup(var.slack, "webhook", null) != null ? { "SLACK_WEBHOOK" = var.slack["webhook"] } : {},
+      lookup(var.slack, "bot_token", null) != null ? { "SLACK_BOT_TOKEN" = var.slack["bot_token"] } : {},
       lookup(var.slack, "channel", null) != null ? { "SLACK_CHANNEL" = var.slack["channel"] } : {},
       var.policy != null ? { "CCA_POLICY_FILE" = "/opt/policy.yaml" } : {},
+      local.dedupe ? {
+        "CCA_DEDUPE_TABLE"  = local.dedupe_table
+        "CCA_DEDUPE_WINDOW" = var.dedupe_window.window
+        "CCA_DEDUPE_QUIET"  = var.dedupe_window.quiet
+      } : {},
       { for k, v in lookup(var.lambda, "environment_variables", {}) : k => v },
     )
   }

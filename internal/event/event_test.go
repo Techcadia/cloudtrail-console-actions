@@ -134,3 +134,10 @@ func TestUnmarshalErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestUnmarshalFlush(t *testing.T) {
+	var ev Event
+	if err := json.Unmarshal([]byte(FlushPayload), &ev); err != nil || !ev.Flush || len(ev.Records) != 0 {
+		t.Fatalf("flush event = %+v, %v", ev, err)
+	}
+}

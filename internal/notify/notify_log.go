@@ -32,6 +32,9 @@ func (l *LogSink) Send(ctx context.Context, g *collector.Group) {
 		slog.Int("count", g.Count),
 		slog.String("s3_uri", s3URI(g)),
 	)
+	if g.Status != "" {
+		attrs = append(attrs, slog.String("dedupe", g.Status), slog.Int("reported", g.Reported))
+	}
 	l.Logger.LogAttrs(ctx, slog.LevelInfo, "Event", attrs...)
 }
 
