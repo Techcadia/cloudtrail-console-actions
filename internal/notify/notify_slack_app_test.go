@@ -63,6 +63,12 @@ func TestSlackAppPostThenEdit(t *testing.T) {
 	if edit.path != "/chat.update" || edit.body["channel"] != "C123" || edit.body["ts"] != "1700000000.000100" {
 		t.Errorf("edit = %+v", edit)
 	}
+	if post.body["unfurl_links"] != false || post.body["unfurl_media"] != false {
+		t.Errorf("post must disable unfurling: %+v", post.body)
+	}
+	if _, ok := edit.body["unfurl_links"]; ok {
+		t.Errorf("chat.update does not take unfurl_links: %+v", edit.body)
+	}
 	text := edit.body["text"].(string)
 	if !strings.Contains(text, "401x *PutUserPolicy*") || strings.Contains(text, "since first alert") {
 		t.Errorf("edited text = %q", text)

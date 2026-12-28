@@ -29,6 +29,10 @@ type SlackApp struct {
 type appMessage struct {
 	payload
 	TS string `json:"ts,omitempty"`
+	// Only chat.postMessage takes these; chat.update does not. Pointers so
+	// an explicit false is sent on post and nothing is sent on update.
+	UnfurlLinks *bool `json:"unfurl_links,omitempty"`
+	UnfurlMedia *bool `json:"unfurl_media,omitempty"`
 }
 
 type appReply struct {
@@ -41,7 +45,14 @@ type appReply struct {
 // Post sends g and returns the message's "channel ts" reference for Edit. A
 // summary posted as its own message says how much it adds to the first alert.
 func (s *SlackApp) Post(ctx context.Context, g *collector.Group) (string, error) {
-	r, err := s.call(ctx, "chat.postMessage", appMessage{payload: render(g, s.Channel, displayName(s.LookupEnv, g), true)})
+	// Slack unfurls links in bot-token posts by default (webhooks never did);
+	// the console deep link would expand into a preview card.
+	off := false
+	r, err := s.call(ctx, "chat.postMessage", appMessage{
+		payload:     render(g, s.Channel, displayName(s.LookupEnv, g), true),
+		UnfurlLinks: &off,
+		UnfurlMedia: &off,
+	})
 	if err != nil {
 		return "", err
 	}
